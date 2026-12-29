@@ -3,8 +3,12 @@ name: Validate Extension
 on:
   push:
     branches: [ main ]
+    tags: [ '**' ]
   pull_request:
     branches: [ main ]
+
+permissions:
+  contents: read
 
 jobs:
   validate:
@@ -12,26 +16,28 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Validate JSON Manifest
+      - name: Validate manifest and release tag
         run: |
-          if ! jq . gemini-extension.json > /dev/null; then
-            echo "::error file=gemini-extension.json::Invalid JSON manifest detected."
+          version=$(jq -er '.version | select(type == "string" and test("^[0-9]+[.][0-9]+[.][0-9]+$"))' gemini-extension.json) || {
+            echo "::error file=gemini-extension.json::Expected a manifest with version X.Y.Z."
+            exit 1
+          }
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error file=gemini-extension.json::Expected release tag v$version for this manifest."
             exit 1
           fi
 
       - name: Verify Core Files
         run: |
-          files=("GEMINI.md" "LICENSE" "README.md" "gemini-extension.json")
+          files=(
+            "GEMINI.md" "LICENSE" "README.md"
+            "agents/surgical-reviewer.md"
+            "commands/surgical/audit.toml"
+            "skills/surgical-standards/SKILL.md"
+          )
           for file in "${files[@]}"; do
-            if [ ! -f "$file" ]; then
-              echo "::error::Core file '$file' is missing."
+            if [[ ! -s "$file" || ! -f "$file" ]]; then
+              echo "::error::Core file '$file' is missing or empty."
               exit 1
             fi
           done
-
-      - name: Verify Structure
-        run: |
-          if [ ! -d "skills" ] || [ ! -d "commands" ] || [ ! -d "agents" ]; then
-            echo "::error::Core directories (skills, commands, agents) are missing."
-            exit 1
-          fi
